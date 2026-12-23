@@ -941,16 +941,25 @@ end
 -- plus an error message.
 function fs_lua.move(src, dest, perms)
    assert(src and dest)
-   if fs.exists(dest) and not fs.is_dir(dest) then
+   src = dir.normalize(src)
+   dest = dir.normalize(dest)
+   if lfs.attributes(src, "mode") ~= "file" then
+      return false, "Not a regular file: "..src
+   end
+   if lfs.attributes(dest, "mode") == "directory" then
+      dest = dir.path(dest, dir.base_name(src))
+   end
+   if lfs.symlinkattributes(dest, "mode") then
       return false, "File already exists: "..dest
    end
    local ok, err = fs.copy(src, dest, perms)
    if not ok then
       return false, err
    end
-   fs.delete(src)
-   if fs.exists(src) then
-      return false, "Failed move: could not delete "..src.." after copy."
+   -- A file move must never recursively delete a directory at the source.
+   ok, err = os.remove(src)
+   if not ok then
+      return false, "Failed move: could not delete "..src.." after copy: "..err
    end
    return true
 end
