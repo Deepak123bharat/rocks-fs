@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [master, "release/**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Lua ${{ matrix.lua }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        lua: ["5.1", "5.2", "5.3", "5.4", "luajit-2.1"]
+        include:
+          - os: macos-latest
+            lua: "5.4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: step-security/msvc-dev-cmd@22c98154b708dbd743e6f27a933cf6ceba3305c4 # v1.13.1
+        if: runner.os == 'Windows'
+      - uses: leafo/gh-actions-lua@32909a2dea0a48c433aec79e7fcd31b4cd55800f # v13.1.0
+        if: runner.os != 'Windows'
+        with:
+          luaVersion: ${{ matrix.lua }}
+      - uses: leafo/gh-actions-luarocks@1c4a92caecc8f6850f673cbadfd57b3e555417ce # v6.1.1
+        if: runner.os != 'Windows'
+      - name: Get the Windows Lua and LuaRocks installer
+        if: runner.os == 'Windows'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: luarocks/hererocks
+          ref: ec31d070ae0076415c0175a2006b29496494d37a
+          path: .hererocks
+          persist-credentials: false
+      - name: Install Lua and LuaRocks with MSVC
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          LUA_VERSION: ${{ matrix.lua }}
+        run: |
+          $lua = if ($env:LUA_VERSION -eq 'luajit-2.1') { '--luajit', '@v2.1' } else { '--lua', $env:LUA_VERSION }
+          python .hererocks/hererocks.py "$env:RUNNER_TEMP/lua" @lua --target vs --luarocks 3.13.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP\lua\bin" >> $env:GITHUB_PATH
+      - name: Choose the release or development rockspec
+        shell: bash
+        env:
+          REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          spec=rocks-fs-dev-1.rockspec
+          if [[ "$REF" =~ ^(release/)?v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            spec="rocks-fs-${BASH_REMATCH[2]}-1.rockspec"
+          fi
+          echo "ROCKSPEC=$spec" >> "$GITHUB_ENV"
+      - run: luarocks lint ${{ env.ROCKSPEC }}
+      - name: Check compatibility with the development version of rocks-dir
+        if: env.ROCKSPEC == 'rocks-fs-dev-1.rockspec'
+        run: luarocks install --dev rocks-dir
+      - name: Build the library
+        run: luarocks make ${{ env.ROCKSPEC }}
+      - name: Check standalone initialization
+        run: lua spec/standalone.lua
+      - name: Install the test-only platform detector
+        run: luarocks install --dev rocks-sysdetect
+      - name: Run the tests
+        run: luarocks test ${{ env.ROCKSPEC }}

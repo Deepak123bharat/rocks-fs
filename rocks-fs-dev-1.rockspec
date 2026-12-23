@@ -2,7 +2,7 @@ rockspec_format = "3.0"
 package = "rocks-fs"
 version = "dev-1"
 source = {
-	url = "git://github.com/Deepak123bharat/rocks-fs",
+	url = "git+https://github.com/Deepak123bharat/rocks-fs.git",
 }
 description = {
 	summary = "Module for filesystem and platform abstractions. ",
@@ -59,7 +59,7 @@ build = {
 }
 test_dependencies = {
    "luacov",
-   "busted-htest",
+   "busted >= 2.0",
    "rocks-sysdetect",
 }
 test = {
