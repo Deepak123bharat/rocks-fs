@@ -477,17 +477,19 @@ describe("rocks.fs #unit", function()
          fd:close()
 
          tmpdir = get_tmp_path()
-         lfs.mkdir(tmpdir)
+         assert(lfs.mkdir(tmpdir))
+         -- On Windows cmd's cd can change a different drive's saved path
+         -- without entering it. Exercise the actual directory change.
+         local function can_enter()
+            local previous = assert(lfs.currentdir())
+            if not lfs.chdir(tmpdir) then return false end
+            assert(lfs.chdir(previous))
+            return true
+         end
          make_unexecutable(tmpdir)
-         fd = assert(io.popen("cd " .. fs.Q(tmpdir) .. " 2>&1"))
-         result = assert(fd:read("*a"))
-         assert.truthy(result:match("denied") or result:match("can't cd"))
-         fd:close()
+         assert.is_false(can_enter())
          assert.truthy(fs.set_permissions(tmpdir, "exec", "user"))
-         fd = assert(io.popen("cd " .. fs.Q(tmpdir) .. " 2>&1"))
-         result = assert(fd:read("*a"))
-         assert.falsy(result:match("denied") or result:match("can't cd"))
-         fd:close()
+         assert.is_true(can_enter())
       end)
 
       it("returns false and does nothing if the argument is nonexistent", function()
@@ -1887,7 +1889,8 @@ describe("rocks.fs #unit", function()
          write_file("lib/internal/module22.lua", "", finally)
 
          oldpath = package.path
-         package.path = package.path .. tmpdir .. "/?.lua;"
+         -- Restrict discovery to the fixtures regardless of the host's Lua path.
+         package.path = tmpdir .. "/?.lua"
       end)
 
       after_each(function()
@@ -1908,12 +1911,12 @@ describe("rocks.fs #unit", function()
          local result
          
          result = fs.modules("lib")
-         assert.same(#result, 2)
+         assert.same(2, #result)
          assert.truthy(result[1] == "module1" or result[2] == "module1")
          assert.truthy(result[1] == "module2" or result[2] == "module2")
 
          result = fs.modules("lib.internal")
-         assert.same(#result, 2)
+         assert.same(2, #result)
          assert.truthy(result[1] == "module11" or result[2] == "module11")
          assert.truthy(result[1] == "module22" or result[2] == "module22")
       end)
