@@ -188,6 +188,18 @@ function win32.replace_file(old_file, new_file)
    return api.replace_file(old_file, new_file)
 end
 
+-- Comparing spellings misses hard links, short names and case aliases.
+function win32.are_the_same_file(src, dest)
+   if src == dest then return true end
+   local ok, api = pcall(require, "rocks.fs.win32.api")
+   if ok and api.same_file then
+      return api.same_file(src, dest)
+   end
+   local _, _, code = require("lfs").attributes(dest, "mode")
+   if code == 2 then return false end
+   return nil, "Cannot check file identity without rocks.fs.win32.api"
+end
+
 function win32.is_dir(file)
    file = fs.absolute_name(file)
    file = dir.normalize(file)

@@ -1091,6 +1091,47 @@ describe("rocks.fs #unit", function()
          end
       end)
 
+      local function assert_alias_rejected()
+         local ok, err = fs.copy(srcfile, dstfile)
+         assert.falsy(ok)
+         assert.matches("same file", err)
+         local file = assert(io.open(srcfile, "rb"))
+         local contents = file:read("*a")
+         file:close()
+         assert.same("original", contents)
+      end
+
+      it("rejects two hard links to the same file before opening for writing", function()
+         srcfile = get_tmp_path()
+         dstfile = get_tmp_path()
+         create_file(srcfile, "original")
+         assert(lfs.link(srcfile, dstfile))
+         assert_alias_rejected()
+      end)
+
+      it("rejects case aliases on case-insensitive filesystems", function()
+         srcfile = get_tmp_path() .. ".txt"
+         dstfile = srcfile:gsub("%.txt$", ".TXT")
+         create_file(srcfile, "original")
+         if not lfs.attributes(dstfile) then
+            pending("case-sensitive filesystem")
+            return
+         end
+         assert_alias_rejected()
+      end)
+
+      it("still overwrites an unrelated file", function()
+         srcfile = get_tmp_path()
+         dstfile = get_tmp_path()
+         create_file(srcfile, "new")
+         create_file(dstfile, "old")
+         assert(fs.copy(srcfile, dstfile))
+         local file = assert(io.open(dstfile, "rb"))
+         local contents = file:read("*a")
+         file:close()
+         assert.same("new", contents)
+      end)
+
       it("returns true and copies contents of the source file to the destination file with custom permissions", function()
          srcfile = get_tmp_path()
          create_file(srcfile, srccontent)

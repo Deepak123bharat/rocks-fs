@@ -423,11 +423,15 @@ function fs_lua.remove_dir_tree_if_empty(d)
 end
 
 function fs_lua.are_the_same_file(f1, f2)
-   if f1 == f2 then
-      return true
+   if f1 == f2 then return true end
+   local dst, err, code = lfs.attributes(f2)
+   if not dst then
+      if code == 2 then return false end -- ENOENT
+      return nil, err
    end
-   
-   return false
+   local src, src_err = lfs.attributes(f1)
+   if not src then return nil, src_err end
+   return src.dev == dst.dev and src.ino == dst.ino
 end
 
 function fs_lua.copy_permissions(src, dest, perms)
@@ -465,7 +469,9 @@ function fs_lua.copy(src, dest, perms)
    if destmode == "directory" then
       dest = dir.path(dest, dir.base_name(src))
    end
-   if fs.are_the_same_file(src, dest) then
+   local same, identity_err = fs.are_the_same_file(src, dest)
+   if same == nil then return nil, identity_err end
+   if same then
       return nil, "The source and destination are the same files"
    end
    local src_h, err = io.open(src, "rb")
