@@ -248,20 +248,6 @@ if posix.mkdtemp then
    
 end -- if posix.mkdtemp
 
-function unix.are_the_same_file(f1, f2)
-   if f1 == f2 then
-      return true
-   end
-   
-   local i1 = lfs.attributes(f1, "ino")
-   local i2 = lfs.attributes(f2, "ino")
-   if i1 ~= nil and i1 == i2 then
-      return true
-   end
-   
-   return false
-end
-
 function unix.copy_permissions(src, dest, perms)
    local fullattrs
    if not perms then
