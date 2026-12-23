@@ -172,8 +172,7 @@ end
 --- Move a file on top of the other.
 -- The new file ceases to exist under its original name,
 -- and takes over the name of the old file.
--- On Windows this is done by removing the original file and
--- renaming the new file to its original name.
+-- MoveFileEx replaces an existing file without first deleting it.
 -- @param old_file The name of the original file,
 -- which will be the new name of new_file.
 -- @param new_file The name of the new file,
@@ -181,8 +180,12 @@ end
 -- @return boolean or (nil, string): True if succeeded, or nil and
 -- an error message.
 function win32.replace_file(old_file, new_file)
-   os.remove(old_file)
-   return os.rename(new_file, old_file)
+   local ok, api = pcall(require, "rocks.fs.win32.api")
+   if not ok then
+      -- The Windows C runtime refuses to overwrite an existing target.
+      return os.rename(new_file, old_file)
+   end
+   return api.replace_file(old_file, new_file)
 end
 
 function win32.is_dir(file)

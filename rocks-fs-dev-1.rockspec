@@ -34,6 +34,13 @@ dependencies = {
 }
 build = {
 	type = "builtin",
+	platforms = {
+		windows = {
+			modules = {
+				["rocks.fs.win32.api"] = "src/rocks/fs/win32/api.c",
+			},
+		},
+	},
 	modules = {
 		["rocks.fs"] = "src/rocks/fs.lua",
 
