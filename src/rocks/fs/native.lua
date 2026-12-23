@@ -409,6 +409,18 @@ function fs_lua.copy_permissions(src, dest, perms)
    end
 end
 
+local function copy_stream(src, dest)
+   while true do
+      local block, err = src:read(8192)
+      if not block then
+         if err then return nil, err end
+         return true
+      end
+      local ok, write_err = dest:write(block)
+      if not ok then return nil, write_err end
+   end
+end
+
 --- Copy a file.
 -- @param src string: Pathname of source
 -- @param dest string: Pathname of destination
@@ -431,13 +443,13 @@ function fs_lua.copy(src, dest, perms)
    if not src_h then return nil, err end
    local dest_h, err = io.open(dest, "w+b")
    if not dest_h then src_h:close() return nil, err end
-   while true do
-      local block = src_h:read(8192)
-      if not block then break end
-      dest_h:write(block)
-   end
-   src_h:close()
-   dest_h:close()
+   local ok, copy_err = copy_stream(src_h, dest_h)
+   -- Close both handles even on failure. Buffered writes can fail at close.
+   local src_ok, src_err = src_h:close()
+   local dest_ok, dest_err = dest_h:close()
+   if not ok then return nil, copy_err end
+   if not src_ok then return nil, src_err end
+   if not dest_ok then return nil, dest_err end
    return fs.copy_permissions(src, dest, perms)
 end
 
