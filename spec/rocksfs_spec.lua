@@ -1209,20 +1209,100 @@ describe("rocks.fs #unit", function()
          assert.falsy(exists_file(dstdir))
       end)
 
+      it("rejects a destination within the source before creating it", function()
+         create_dir_tree()
+         local nested = srcdir .. "/nested"
+         assert.falsy(fs.copy_dir(srcdir, nested))
+         assert.falsy(lfs.attributes(nested))
+      end)
+
       it("returns false if the source argument is a file", function()
          srcdir = get_tmp_path()
          create_file(srcdir)
          dstdir = get_tmp_path()
-         assert.falsy(fs.copy_contents(srcdir, dstdir))
+         assert.falsy(fs.copy_dir(srcdir, dstdir))
          assert.falsy(exists_file(dstdir))
       end)
 
       it("returns false and does nothing if the source dir doesn't have the proper permissions", function()
          create_dir_tree()
          make_unreadable(srcdir)
-         assert.falsy(fs.copy_contents(srcdir, dstdir))
+         assert.falsy(fs.copy_dir(srcdir, dstdir))
          assert.falsy(exists_file(dstdir .. "/internaldir"))
          assert.falsy(exists_file(dstdir .. "/internalfile"))
+      end)
+   end)
+
+   describe("recursive link handling", function()
+      local tree, outside, link, marker, dest
+
+      before_each(function()
+         tree, outside, dest = get_tmp_path(), get_tmp_path(), get_tmp_path()
+         assert(lfs.mkdir(tree))
+         assert(lfs.mkdir(outside))
+         link = tree .. "/alias"
+         marker = outside .. "/marker"
+         create_file(marker, "keep")
+         if is_win then
+            -- Junctions do not require the Windows symbolic link privilege.
+            assert(fs.execute("mklink /J", link, outside))
+         else
+            assert(lfs.link(outside, link, true))
+         end
+         assert.same("link", lfs.symlinkattributes(link, "mode"))
+      end)
+
+      after_each(function()
+         if is_win then lfs.rmdir(link) else os.remove(link) end
+         os.remove(marker)
+         lfs.rmdir(outside)
+         lfs.rmdir(tree)
+         os.remove(dest .. "/alias/marker")
+         lfs.rmdir(dest .. "/alias")
+         lfs.rmdir(dest)
+      end)
+
+      it("lists the link itself without scanning its target", function()
+         assert.same({"alias"}, fs.find(tree))
+         assert.same({}, fs.find(link))
+         assert.same({}, fs.find(link .. "/."))
+      end)
+
+      it("refuses to copy a link at the root or inside a tree", function()
+         assert.falsy(fs.copy_dir(link, dest))
+         local ok, err = fs.copy_contents(tree, dest)
+         assert.falsy(ok)
+         assert.matches("link", err)
+         assert.falsy(lfs.attributes(dest .. "/alias/marker"))
+      end)
+
+      it("refuses to write through an existing destination link", function()
+         assert(lfs.mkdir(dest))
+         assert(lfs.mkdir(dest .. "/alias"))
+         create_file(dest .. "/alias/marker", "overwrite")
+         assert.falsy(fs.copy_dir(dest, tree))
+         local file = assert(io.open(marker, "rb"))
+         local data = file:read("*a")
+         file:close()
+         assert.same("keep", data)
+      end)
+
+      it("refuses a link as the root of remove_dir", function()
+         assert.falsy(fs.remove_dir(link))
+         assert.falsy(fs.remove_dir(link .. "/."))
+         assert.same("file", lfs.attributes(marker, "mode"))
+      end)
+
+      it("unlinks children during recursive removal without touching their targets", function()
+         assert(fs.remove_dir(tree))
+         assert.falsy(lfs.symlinkattributes(tree))
+         assert.same("file", lfs.attributes(marker, "mode"))
+      end)
+
+      it("deletes a directory link without touching its target", function()
+         assert(fs.delete(link))
+         assert.falsy(lfs.symlinkattributes(link))
+         assert.same("file", lfs.attributes(marker, "mode"))
       end)
    end)
 

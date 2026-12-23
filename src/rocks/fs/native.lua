@@ -347,27 +347,56 @@ function fs_lua.make_dir(directory)
    return true
 end
 
---- Remove directory recursively
--- @param path string: directory path to delete
-function fs_lua.remove_dir(path)
-   local attr, err = lfs.attributes(path, "mode")
-   if attr ~= "directory" then
-      return nil, err
-   end
+-- A trailing slash or "/." would make lstat inspect a link's target.
+local function tree_root(path)
+   return (dir.normalize(path):gsub("/%.$", ""))
+end
 
-   for file in lfs.dir(path) do
+-- Run a checked operation for each child without leaving directory handles
+-- open when a child fails (including on Lua versions before 5.4).
+local function each_child(path, visit)
+   local ok, iter, state = pcall(lfs.dir, path)
+   if not ok then return nil, iter end
+   while true do
+      local file, err = iter(state)
+      if not file then
+         if err then return nil, err end
+         return true
+      end
       if file ~= "." and file ~= ".." then
-         local full_path = path..'/'..file
-
-         if lfs.attributes(full_path, "mode") == "directory" then
-            fs_lua.remove_dir(full_path)
-         else
-            os.remove(full_path)
+         local done, msg = visit(file)
+         if not done then
+            state:close()
+            return nil, msg
          end
       end
    end
+end
 
+-- Do not retry a failed unlink as a directory traversal. On Windows a
+-- directory junction is removed with rmdir, without touching its target.
+local function recursive_delete(path, directory_only)
+   local mode, err = lfs.symlinkattributes(path, "mode")
+   if not mode then return nil, err end
+   if mode ~= "directory" then
+      if directory_only then return nil, path .. " is not a directory" end
+      local ok, msg = os.remove(path)
+      if not ok and mode == "link" and package.config:sub(1, 1) == "\\" then
+         return lfs.rmdir(path)
+      end
+      return ok, msg
+   end
+
+   local ok, msg = each_child(path, function(file)
+      return recursive_delete(path .. "/" .. file)
+   end)
+   if not ok then return nil, msg end
    return lfs.rmdir(path)
+end
+
+--- Remove a real directory recursively. Child links are unlinked.
+function fs_lua.remove_dir(path)
+   return recursive_delete(tree_root(path), true)
 end
 
 --- Remove a directory if it is empty.
@@ -441,123 +470,60 @@ function fs_lua.copy(src, dest, perms)
    return fs.copy_permissions(src, dest, perms)
 end
 
---- Implementation function for recursive copy of directory contents.
--- Assumes paths are normalized.
--- @param src string: Pathname of source
--- @param dest string: Pathname of destination
--- @param perms string ("read" or "exec") or nil: Optional permissions.
--- If not given, permissions of the source are copied over to the destination.
--- @return boolean or (boolean, string): true on success, false on failure
-local function recursive_copy(src, dest, perms)
-   local srcmode = lfs.attributes(src, "mode")
-   if srcmode == "file" then
-      local ok = fs.copy(src, dest, perms)
-      if not ok then return false end
-   elseif srcmode == "directory" then
-      local subdir = dir.path(dest, dir.base_name(src))
-      local ok, err = fs.make_dir(subdir)
-      if not ok then return nil, err end
-      if pcall(lfs.dir, src) == false then
-         return false
-      end
-      for file in lfs.dir(src) do
-         if file ~= "." and file ~= ".." then
-            local ok = recursive_copy(dir.path(src, file), subdir, perms)
-            if not ok then return false end
-         end
-      end
+-- Check both sides before descending. Report links so callers can tell
+-- that a tree copy is incomplete.
+local function copy_tree(src, dest, perms)
+   local mode, err = lfs.symlinkattributes(src, "mode")
+   if not mode then return nil, err end
+   if mode == "link" then return nil, "Refusing to copy link: " .. src end
+   local destmode = lfs.symlinkattributes(dest, "mode")
+   if destmode == "link" then return nil, "Refusing to copy through link: " .. dest end
+
+   if mode == "file" then
+      if destmode == "directory" then return nil, dest .. " is a directory" end
+      return fs.copy(src, dest, perms)
    end
-   return true
+   if mode ~= "directory" then return nil, "Unsupported entry: " .. src end
+
+   local ok, msg = fs.make_dir(dest)
+   if not ok then return nil, msg end
+   return each_child(src, function(file)
+      return copy_tree(src .. "/" .. file, dest .. "/" .. file, perms)
+   end)
 end
 
---- Recursively copy the contents of a directory.
--- @param src string: Pathname of source
--- @param dest string: Pathname of destination
--- @param perms string ("read" or "exec") or nil: Optional permissions.
--- @return boolean or (boolean, string): true on success, false on failure,
--- plus an error message.
+-- Compare directory components, so "src" and "src-backup" remain distinct.
+local function directory_prefix(path)
+   local absolute = dir.normalize(fs.absolute_name(path) .. "/.")
+   if package.config:sub(1, 1) == "\\" then absolute = absolute:lower() end
+   return (absolute:gsub("%.$", ""))
+end
+
+--- Recursively copy directory contents, refusing to traverse links.
 function fs_lua.copy_contents(src, dest, perms)
    assert(src and dest)
-   src = dir.normalize(src)
-   dest = dir.normalize(dest)
-   if not fs.is_dir(src) then
-      return false, src .. " is not a directory"
+   src = tree_root(src)
+   dest = tree_root(dest)
+   local mode, err = lfs.symlinkattributes(src, "mode")
+   if mode ~= "directory" then
+      return false, err or src .. " is not a directory"
    end
-   local pok, iter_fn, iter_obj = pcall(lfs.dir, src)  
-   if pok == false or not iter_fn then
-      return false, "Permission denied"
+   if starts_with(directory_prefix(dest), directory_prefix(src)) then
+      return false, "Cannot copy a directory into itself: " .. dest
    end
-
-   while true do
-      local file, err = iter_fn(iter_obj)
-      if err then
-         return false, err
-      end
-      if not file then
-         return true
-      end
-      if file ~= "." and file ~= ".." then
-         local ok = recursive_copy(dir.path(src, file), dest, perms)
-         if not ok then
-            return false, "Failed copying "..src.." to "..dest
-         end
-      end
-   end
+   local ok, msg = copy_tree(src, dest, perms)
+   if not ok then return false, msg end
    return true
 end
 
---- Copy a directory and its contents to a new directory.
--- @param src string: Pathname of source
--- @param dest string: Pathname of destination
--- @param perms string ("read" or "exec") or nil: Optional permissions.
--- @return boolean or (boolean, string): true on success, false on failure,
--- plus an error message.
+--- Copy a directory and its contents, creating the destination as needed.
 function fs_lua.copy_dir(src, dest, perms)
-   assert(src and dest)
-   src = dir.normalize(src)
-   dest = dir.normalize(dest)
-   if not fs.is_dir(src) then
-      return false, src .. " is not a directory"
-   end
-
-   local ok, err = fs.make_dir(dest)
-   if not ok then
-      return nil, err
-   end
    return fs.copy_contents(src, dest, perms)
 end
 
---- Implementation function for recursive removal of directories.
--- Assumes paths are normalized.
--- @param name string: Pathname of file
--- @return boolean or (boolean, string): true on success,
--- or nil and an error message on failure.
-local function recursive_delete(name)
-   local ok = os.remove(name)
-   if ok then return true end
-   local pok, ok, err = pcall(function()
-      for file in lfs.dir(name) do
-         if file ~= "." and file ~= ".." then
-            local ok, err = recursive_delete(dir.path(name, file))
-            if not ok then return nil, err end
-         end
-      end
-      local ok, err = lfs.rmdir(name)
-      return ok, (not ok) and err
-   end)
-   if pok then
-      return ok, err
-   else
-      return pok, ok
-   end
-end
-
---- Delete a file or a directory and all its contents.
--- @param name string: Pathname of source
--- @return nil
+--- Delete a file, a link itself, or a directory and its contents.
 function fs_lua.delete(name)
-   name = dir.normalize(name)
-   recursive_delete(name)
+   return recursive_delete(tree_root(name))
 end
 
 --- Internal implementation function for fs.dir.
@@ -590,8 +556,8 @@ local function recursive_find(cwd, prefix, result)
       if file ~= "." and file ~= ".." then
          local item = prefix .. file
          table.insert(result, item)
-         local pathname = dir.path(cwd, file)
-         if lfs.attributes(pathname, "mode") == "directory" then
+         local pathname = cwd .. "/" .. file
+         if lfs.symlinkattributes(pathname, "mode") == "directory" then
             recursive_find(pathname, item.."/", result)
          end
       end
@@ -608,9 +574,11 @@ function fs_lua.find(at)
    if not at then
       at = fs.current_dir()
    end
-   at = dir.normalize(at)
+   at = tree_root(at)
    local result = {}
-   recursive_find(at, "", result)
+   if lfs.symlinkattributes(at, "mode") == "directory" then
+      recursive_find(at, "", result)
+   end
    return result
 end
 

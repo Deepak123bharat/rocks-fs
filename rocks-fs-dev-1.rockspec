@@ -24,7 +24,7 @@ dependencies = {
 		},
 		windows = {
 			"lua >= 5.1, < 5.5",
-			"luafilesystem",
+			"luafilesystem >= 1.9.0",
 			"luasocket",
 			"md5",
 			"rocks-dir",

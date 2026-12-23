@@ -281,11 +281,8 @@ local record fs
     -- @return string: The command-line with prefix.
     command_at: function(directory: string, cmd: string): string
 
-    --- Delete a file or a directory and all its contents.
-    -- For safety, this only accepts absolute paths.
-    -- @param arg string: Pathname of source
-    -- @return nil
-    delete: function(arg: string)
+    --- Delete a file, a link itself, or a directory and all its contents.
+    delete: function(arg: string): boolean, string
 
     --- Return the root directory for the given path.
     -- In Unix, root is always "/".
