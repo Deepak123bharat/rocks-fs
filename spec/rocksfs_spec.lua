@@ -1393,6 +1393,60 @@ describe("rocks.fs #unit", function()
          end
       end)
 
+      it("reports a source removal failure after a successful copy", function()
+         srcfile = get_tmp_path()
+         dstfile = get_tmp_path()
+         create_file(srcfile)
+         local remove = os.remove
+         finally(function() os.remove = remove end)
+         os.remove = function() return nil, "file in use" end
+         local ok, err = fs.move(srcfile, dstfile)
+         os.remove = remove
+         assert.falsy(ok)
+         assert.matches("file in use", err)
+         assert.truthy(lfs.attributes(srcfile))
+         assert.truthy(lfs.attributes(dstfile))
+      end)
+
+      it("preserves the source when flushing the destination fails", function()
+         srcfile = get_tmp_path()
+         dstfile = get_tmp_path()
+         create_file(srcfile)
+         local open = io.open
+         finally(function() io.open = open end)
+         io.open = function(path, mode)
+            if mode ~= "w+b" then return open(path, mode) end
+            return {
+               write = function() return true end,
+               close = function() return nil, "disk full" end,
+            }
+         end
+         local ok, err = fs.move(srcfile, dstfile)
+         io.open = open
+         assert.falsy(ok)
+         assert.same("disk full", err)
+         local file = assert(io.open(srcfile, "rb"))
+         local contents = file:read("*a")
+         file:close()
+         assert.same("foo", contents)
+      end)
+
+      it("preserves both files if the destination directory contains the basename", function()
+         srcfile = get_tmp_path()
+         tmpdir = get_tmp_path()
+         assert(lfs.mkdir(tmpdir))
+         dstfile = tmpdir .. "/" .. srcfile:match("[^/\\]+$")
+         create_file(srcfile, "original")
+         create_file(dstfile, "existing")
+         assert.falsy(fs.move(srcfile, tmpdir))
+         for path, expected in pairs({[srcfile] = "original", [dstfile] = "existing"}) do
+            local file = assert(io.open(path, "rb"))
+            local contents = file:read("*a")
+            file:close()
+            assert.same(expected, contents)
+         end
+      end)
+
       it("returns true and moves the source (together with its permissions) to the destination", function()
          srcfile = get_tmp_path()
          create_file(srcfile)
