@@ -979,6 +979,57 @@ describe("rocks.fs #unit", function()
          end
       end)
 
+      it("copies more than one buffer of binary data", function()
+         srcfile = get_tmp_path()
+         dstfile = get_tmp_path()
+         local contents = ("abc\0"):rep(4097)
+         local file = assert(io.open(srcfile, "wb"))
+         assert(file:write(contents))
+         assert(file:close())
+         assert(fs.copy(srcfile, dstfile))
+         file = assert(io.open(dstfile, "rb"))
+         local actual = file:read("*a")
+         assert(file:close())
+         assert.same(contents, actual)
+      end)
+
+      for _, failure in ipairs({ "read", "write", "source close", "destination close" }) do
+         it("reports a " .. failure .. " error and closes both files", function()
+            srcfile = get_tmp_path()
+            dstfile = get_tmp_path()
+            create_file(srcfile)
+            local open = io.open
+            local closed = {}
+            finally(function() io.open = open end)
+            io.open = function(path, mode)
+               local file, err = open(path, mode)
+               if not file then return nil, err end
+               local side = mode == "rb" and "source" or "destination"
+               return {
+                  read = function(_, size)
+                     if failure == "read" then return nil, "read failed" end
+                     return file:read(size)
+                  end,
+                  write = function(_, block)
+                     if failure == "write" then return nil, "write failed" end
+                     return file:write(block)
+                  end,
+                  close = function()
+                     closed[side] = true
+                     local ok, msg = file:close()
+                     if failure == side .. " close" then return nil, failure .. " failed" end
+                     return ok, msg
+                  end,
+               }
+            end
+            local ok, err = fs.copy(srcfile, dstfile)
+            io.open = open
+            assert.falsy(ok)
+            assert.same(failure .. " failed", err)
+            assert.same({source = true, destination = true}, closed)
+         end)
+      end
+
       it("returns true and copies the contents and the permissions of the source file to the destination file", function()
          srcfile = get_tmp_path()
          create_file(srcfile, srccontent)
