@@ -5,8 +5,6 @@ local unix = {}
 local fs = require("rocks.fs")
 
 local dir = require("rocks.dir")
-local path = require("luarocks.path")
-local util = require("luarocks.util")
 local posix = require("posix")
 local lfs = require("lfs")
 
@@ -80,7 +78,7 @@ function unix.is_actual_binary(filename)
    local first = file:read(2)
    file:close()
    if not first then
-      util.warning("could not read "..filename)
+      io.stderr:write("Warning: could not read ", filename, "\n")
       return true
    end
    return first ~= "#!"
