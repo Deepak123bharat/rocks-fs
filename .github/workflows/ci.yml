@@ -25,7 +25,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         lua: ["5.1", "5.2", "5.3", "5.4", "luajit-2.1"]
         include:
-          - os: macos-15
+          - os: macos-15-intel
             lua: "5.4"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,12 +67,20 @@ jobs:
             spec="rocks-fs-${BASH_REMATCH[2]}-1.rockspec"
           fi
           echo "ROCKSPEC=$spec" >> "$GITHUB_ENV"
+          echo "SOURCE_ROCK=${spec%.rockspec}.src.rock" >> "$GITHUB_ENV"
       - run: luarocks lint ${{ env.ROCKSPEC }}
       - name: Check compatibility with the development version of rocks-dir
         if: env.ROCKSPEC == 'rocks-fs-dev-1.rockspec'
         run: luarocks install --dev rocks-dir
-      - name: Build the library
+      - name: Build the checkout
+        if: github.ref_type != 'tag'
         run: luarocks make ${{ env.ROCKSPEC }}
+      - name: Pack the tagged sources
+        if: github.ref_type == 'tag'
+        run: luarocks pack ${{ env.ROCKSPEC }}
+      - name: Install the source rock
+        if: github.ref_type == 'tag'
+        run: luarocks install ${{ env.SOURCE_ROCK }}
       - name: Check standalone initialization
         run: lua spec/standalone.lua
       - name: Install the test-only platform detector
