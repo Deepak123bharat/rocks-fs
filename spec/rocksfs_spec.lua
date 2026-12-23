@@ -335,6 +335,54 @@ describe("rocks.fs #unit", function()
       end)
    end)
 
+   describe("fs.is_writable probe ownership", function()
+      local tmpdir
+
+      before_each(function()
+         tmpdir = get_tmp_path()
+         assert(lfs.mkdir(tmpdir))
+      end)
+
+      after_each(function()
+         assert(lfs.rmdir(tmpdir))
+      end)
+
+      it("preserves both legacy probe filenames and leaves no new entries", function()
+         local names = { ".tmpluarockstestwritable", "tmpluarockstestwritable.deleteme" }
+         finally(function()
+            for _, name in ipairs(names) do
+               os.remove(tmpdir .. "/" .. name)
+            end
+         end)
+         for _, name in ipairs(names) do
+            write_file(tmpdir .. "/" .. name, "keep me")
+         end
+         assert.is_true(fs.is_writable(tmpdir))
+         assert.same(2, #fs.list_dir(tmpdir))
+         for _, name in ipairs(names) do
+            local file = assert(io.open(tmpdir .. "/" .. name, "rb"))
+            local data = file:read("*a")
+            file:close()
+            assert.same("keep me", data)
+         end
+      end)
+
+      it("does not remove a pre-existing directory after repeated collisions", function()
+         local existing = tmpdir .. "/.rocks-fs-probe-1"
+         assert(lfs.mkdir(existing))
+         local random = math.random
+         finally(function()
+            math.random = random
+            lfs.rmdir(existing)
+         end)
+         math.random = function() return 1 end
+         local result = fs.is_writable(tmpdir)
+         math.random = random
+         assert.is_false(result)
+         assert.same("directory", lfs.attributes(existing, "mode"))
+      end)
+   end)
+
    describe("fs.set_time #unix", function()
       local tmpfile
       local tmpdir

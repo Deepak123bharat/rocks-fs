@@ -22,28 +22,28 @@ local function starts_with(s, prefix)
    return s:sub(1,#prefix) == prefix
 end
 
---- Test is file/dir is writable.
--- Warning: testing if a file/dir is writable does not guarantee
--- that it will remain writable and therefore it is no replacement
--- for checking the result of subsequent operations.
--- @param file string: filename to test
--- @return boolean: true if file exists, false otherwise.
+--- Check writability without opening a pre-existing probe file.
+-- This is advisory. Always check the result of the actual write.
 function fs_lua.is_writable(file)
    assert(file)
    file = dir.normalize(file)
-   local result
    if fs.is_dir(file) then
-      local file2 = dir.path(file, '.tmpluarockstestwritable')
-      local fh = io.open(file2, 'wb')
-      result = fh ~= nil
-      if fh then fh:close() end
-      os.remove(file2)
-   else
-      local fh = io.open(file, 'r+b')
-      result = fh ~= nil
-      if fh then fh:close() end
+      -- mkdir is exclusive on all supported Lua versions. Only remove a
+      -- directory we created, and never remove anything inside it.
+      for _ = 1, 5 do
+         local probe = dir.path(file, ".rocks-fs-probe-" .. math.random(10000000))
+         local created, _, code = lfs.mkdir(probe)
+         if created then
+            return not not lfs.rmdir(probe)
+         end
+         if code ~= 17 then return false end -- EEXIST
+      end
+      return false
    end
-   return result
+   local fh = io.open(file, "r+b")
+   if not fh then return false end
+   fh:close()
+   return true
 end
 
 local function quote_args(command, ...)
