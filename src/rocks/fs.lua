@@ -1,6 +1,6 @@
 
 --- Proxy module for filesystem and platform abstractions.
--- All code using "fs" code should require "luarocks.fs",
+-- All code using "fs" code should require "rocks.fs",
 -- and not the various platform-specific implementations.
 -- However, see the documentation of the implementation
 -- for the API reference.
@@ -165,9 +165,6 @@ do
 
       for _, platform in ipairs(plats) do
          local ok, fs_plat = pcall(require, patt:format(platform))
-         print("valuses inside load_platform_fns")
-         print(patt:format(platform))
-         print(ok, fs_plat)
          if ok and fs_plat then
             load_fns(fs_plat, inits)
          end
@@ -178,7 +175,7 @@ do
       local inits = {}
 
       if fs.current_dir then
-         -- unload luarocks fs so it can be reloaded using all modules
+         -- unload rocks.fs so it can be reloaded using all modules
          -- providing extra functionality in the current package paths
          for k, _ in pairs(fs) do
             if k ~= "init" and k ~= "verbose" then
