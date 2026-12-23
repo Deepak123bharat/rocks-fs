@@ -1517,6 +1517,42 @@ describe("rocks.fs #unit", function()
    end)
 
 
+   describe("fs.replace_file", function()
+      local original, replacement
+
+      before_each(function()
+         original = get_tmp_path()
+         replacement = get_tmp_path()
+         create_file(original, "original")
+      end)
+
+      after_each(function()
+         os.remove(original)
+         os.remove(replacement)
+      end)
+
+      local function contents(path)
+         local file = assert(io.open(path, "rb"))
+         local data = file:read("*a")
+         file:close()
+         return data
+      end
+
+      it("keeps the original when the replacement is missing", function()
+         local ok, err = fs.replace_file(original, replacement)
+         assert.falsy(ok)
+         assert.is_string(err)
+         assert.same("original", contents(original))
+      end)
+
+      it("replaces an existing file in a single move", function()
+         create_file(replacement, "new")
+         assert(fs.replace_file(original, replacement))
+         assert.same("new", contents(original))
+         assert.falsy(lfs.attributes(replacement))
+      end)
+   end)
+
    describe("fs.copy_binary", function()
       local tmpdir
       local olddir

@@ -13,3 +13,7 @@ Rocks-fs is a Lua implementation of filesystem and platform abstractions.
 luarocks install rocks-fs
 ```
 
+On Windows, LuaRocks builds a small native module using the Windows SDK.
+When running from a source checkout, run `luarocks make --dev` first so
+`fs.replace_file` can replace existing files without deleting them first.
+
